@@ -526,6 +526,66 @@ export const notifications = pgTable(
   ]
 );
 
+// 16. Gemini-Generated Dynamic Lab Assessment Question Sets
+export const generatedAssessmentSets = pgTable(
+  "generated_assessment_sets",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    studentId: varchar("student_id", { length: 64 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    assignmentId: varchar("assignment_id", { length: 64 })
+      .notNull()
+      .references(() => assignments.id, { onDelete: "cascade" }),
+    experimentId: varchar("experiment_id", { length: 128 }).notNull(),
+    attemptNumber: integer("attempt_number").notNull(),
+    priorSubmissionCount: integer("prior_submission_count").notNull().default(0),
+    source: varchar("source", { length: 32 }).notNull().default("gemini"),
+    aiModel: varchar("ai_model", { length: 64 }),
+    tasks: jsonb("tasks").$type<Record<string, unknown>[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("idx_gen_assessment_student_asg_attempt").on(
+      table.studentId,
+      table.assignmentId,
+      table.attemptNumber
+    ),
+    index("idx_gen_assessment_student_exp_created").on(
+      table.studentId,
+      table.experimentId,
+      table.createdAt
+    ),
+    index("idx_gen_assessment_assignment").on(table.assignmentId),
+  ]
+);
+
+// 17. Temporary Database Cache for Gemini-Generated Lab Assessment Question Sets
+export const generatedAssessmentCache = pgTable(
+  "generated_assessment_cache",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    experimentId: varchar("experiment_id", { length: 128 }).notNull(),
+    promptSignature: varchar("prompt_signature", { length: 64 }).notNull(),
+    aiModel: varchar("ai_model", { length: 64 }),
+    tasks: jsonb("tasks").$type<Record<string, unknown>[]>().notNull(),
+    usageCount: integer("usage_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_gen_assessment_cache_exp_sig").on(
+      table.experimentId,
+      table.promptSignature
+    ),
+    index("idx_gen_assessment_cache_exp_expires").on(
+      table.experimentId,
+      table.expiresAt
+    ),
+    index("idx_gen_assessment_cache_expires").on(table.expiresAt),
+  ]
+);
+
 // --- Drizzle ORM Relations ---
 
 export const usersRelations = relations(users, ({ many }) => ({
@@ -540,6 +600,7 @@ export const usersRelations = relations(users, ({ many }) => ({
   competencyHistory: many(competencyHistory),
   notificationReads: many(notificationReads),
   notifications: many(notifications),
+  generatedAssessmentSets: many(generatedAssessmentSets),
 }));
 
 export const classesRelations = relations(classes, ({ one, many }) => ({
@@ -588,7 +649,22 @@ export const assignmentsRelations = relations(assignments, ({ one, many }) => ({
   }),
   submissions: many(submissions),
   vivaSessions: many(vivaSessions),
+  generatedAssessmentSets: many(generatedAssessmentSets),
 }));
+
+export const generatedAssessmentSetsRelations = relations(
+  generatedAssessmentSets,
+  ({ one }) => ({
+    student: one(users, {
+      fields: [generatedAssessmentSets.studentId],
+      references: [users.id],
+    }),
+    assignment: one(assignments, {
+      fields: [generatedAssessmentSets.assignmentId],
+      references: [assignments.id],
+    }),
+  })
+);
 
 export const vivaSessionsRelations = relations(vivaSessions, ({ one, many }) => ({
   student: one(users, {

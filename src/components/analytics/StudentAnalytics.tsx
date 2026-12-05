@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Award,
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
@@ -26,13 +25,10 @@ import {
   StudentCompetencyReport,
   StudentRecommendation,
   StudentSubmission,
-  StudentMilestoneStatus,
   VivaSessionRecord,
 } from '../../types';
 import { EXPERIMENTS } from '../../data/mockData';
 import { CompetencyRadar } from './CompetencyRadar';
-import { COMPETENCY_MILESTONES, getMilestoneStatuses } from '../../data/milestonesData';
-import { DigitalBadgeModal } from '../badges/DigitalBadgeModal';
 import {
   SubmissionDetailModal,
   VivaReportModal,
@@ -65,17 +61,10 @@ export const StudentAnalytics: React.FC<StudentAnalyticsProps> = ({
   onLaunchExperiment,
   isDark = false,
 }) => {
-  const [selectedMilestone, setSelectedMilestone] = useState<StudentMilestoneStatus | null>(null);
   const [selectedVivaSession, setSelectedVivaSession] = useState<VivaSessionRecord | null>(null);
   const [selectedSubmission, setSelectedSubmission] = useState<StudentSubmission | null>(null);
 
   const enrollmentLabel = currentUser.enrollmentCode || currentUser.id.slice(0, 12);
-  const milestoneStatuses = getMilestoneStatuses(
-    COMPETENCY_MILESTONES,
-    activeScores,
-    currentUser.name,
-    enrollmentLabel
-  );
 
   const overallMastery =
     competencyReport?.overallScore ??
@@ -192,7 +181,7 @@ export const StudentAnalytics: React.FC<StudentAnalyticsProps> = ({
                 <strong className="text-emerald-800 dark:text-emerald-300">
                   {COMPETENCY_DIMENSIONS[topStrengthFallback.key].label} ({topStrengthFallback.score}%)
                 </strong>
-                . Reach 85%+ to unlock official Strong Mastery status.
+                . Reach 85%+ to achieve Strong Mastery proficiency.
               </p>
             </div>
           ) : (
@@ -270,16 +259,6 @@ export const StudentAnalytics: React.FC<StudentAnalyticsProps> = ({
               const isAhead = score >= avg;
               const detail = competencyReport?.dimensions?.find((d) => d.key === key);
 
-              const dimensionMilestones = milestoneStatuses.filter(
-                (m) => m.milestone.competencyKey === key
-              );
-              const highestEarned = dimensionMilestones
-                .filter((m) => m.isUnlocked)
-                .sort((a, b) => b.threshold - a.threshold)[0];
-              const nextMilestone = dimensionMilestones
-                .filter((m) => !m.isUnlocked)
-                .sort((a, b) => a.threshold - b.threshold)[0];
-
               let barColor = 'bg-amber-500';
               if (score >= 85) barColor = 'bg-emerald-500';
               else if (score < 70) barColor = 'bg-rose-500';
@@ -303,28 +282,9 @@ export const StudentAnalytics: React.FC<StudentAnalyticsProps> = ({
                           </span>
                         )
                       )}
-
-                      {highestEarned && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedMilestone(highestEarned)}
-                          className="inline-flex items-center gap-1 rounded-md bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300 border border-amber-300/80 dark:border-amber-800 hover:scale-102 transition-transform cursor-pointer"
-                        >
-                          <Award className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                          <span>{highestEarned.milestone.shortTitle}</span>
-                        </button>
-                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {nextMilestone && (
-                        <span
-                          onClick={() => setSelectedMilestone(nextMilestone)}
-                          className="text-[10px] text-stone-500 dark:text-stone-400 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer hidden sm:inline"
-                        >
-                          Next: {nextMilestone.milestone.shortTitle} ({nextMilestone.pointsNeeded}% to go)
-                        </span>
-                      )}
                       <span className="font-mono font-bold text-stone-900 dark:text-stone-100">{score}%</span>
                     </div>
                   </div>
@@ -645,16 +605,6 @@ export const StudentAnalytics: React.FC<StudentAnalyticsProps> = ({
           </p>
         )}
       </div>
-
-      {selectedMilestone && (
-        <DigitalBadgeModal
-          status={selectedMilestone}
-          studentName={currentUser.name}
-          institution={currentUser.institution}
-          enrollmentCode={enrollmentLabel}
-          onClose={() => setSelectedMilestone(null)}
-        />
-      )}
 
       {selectedVivaSession && (
         <VivaReportModal

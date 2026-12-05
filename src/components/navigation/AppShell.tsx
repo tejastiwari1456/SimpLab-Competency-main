@@ -644,12 +644,6 @@ export const AppShell: React.FC<AppShellProps> = ({
 
           {/* Right: Academic Status + Theme Toggle + User Actions */}
           <div className="flex items-center gap-2.5">
-            {/* Term Badge */}
-            <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-800/80 px-2.5 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300">
-              <Sparkles className={`h-3 w-3 ${isTeacher ? 'text-indigo-500' : 'text-amber-500'}`} />
-              <span>Spring 2026 Term</span>
-            </div>
-
             {/* Role Badge in Header */}
             <div className="hidden md:block">
               <RoleBadge role={currentRole} />

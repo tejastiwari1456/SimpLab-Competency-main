@@ -118,7 +118,7 @@ const ROLE_OPTIONS: RoleOptionConfig[] = [
       'Cohort-synced lab assignments and deadline alerts',
       'Interactive Physics, Optics, Chemistry & PCR apparatus',
       'Adaptive AI Viva Voce with persistent assessment transcripts',
-      'Competency radar, milestone badges & personalized next labs',
+      'Competency radar, progression tracking & personalized next labs',
     ],
   },
   {

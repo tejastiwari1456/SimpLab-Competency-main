@@ -31,6 +31,7 @@ import {
   VivaSessionForCompetency,
 } from "./competencyEngine.ts";
 import type { CompetencyKey } from "../types.ts";
+import { resolvePersistedAssessmentSetForAttempt } from "./assessmentQuestionService.ts";
 
 export interface SubmissionDTO {
   id: string;
@@ -280,6 +281,7 @@ export async function createStudentSubmission(
     calculatedResults?: Record<string, unknown>;
     dataReadingsCount?: number;
     vivaSessionId?: string | null;
+    assessmentSetId?: string | null;
     completionStatus?: string;
   }
 ) {
@@ -436,11 +438,21 @@ export async function createStudentSubmission(
         }));
       }
 
-      // 4. Authoritative server-side grading
+      // 4. Resolve persisted dynamic Gemini assessment set (if any) & perform authoritative grading
+      const resolvedAssessmentSet = await resolvePersistedAssessmentSetForAttempt({
+        tx,
+        studentId: student.id,
+        assignmentId: assignment.id,
+        experimentId: payload.experimentId,
+        attemptNumber,
+        assessmentSetId: payload.assessmentSetId ?? null,
+      });
+
       const grading = gradeExperimentTasks(
         payload.experimentId,
         rawTaskInputs,
-        persistedVivaInputs
+        persistedVivaInputs,
+        resolvedAssessmentSet?.tasks
       );
 
       // Scale score cleanly to assignment.totalMarks if different from raw sum of task points
@@ -467,7 +479,7 @@ export async function createStudentSubmission(
 
       const submissionId = `sub-${crypto.randomUUID()}`;
 
-      // Include vivaResponses summary alongside graded task responses for full transparency
+      // Include vivaResponses and question set metadata alongside graded task responses for full transparency
       const persistedTaskResponses: Record<string, unknown> = {
         ...grading.gradedTasks,
         vivaResponses: persistedVivaInputs.map((v) => ({
@@ -479,6 +491,19 @@ export async function createStudentSubmission(
           rubricCriterionMet: v.rubricCriteriaMet,
           missingConcepts: v.missingConcepts,
         })),
+        questionSetMeta: resolvedAssessmentSet
+          ? {
+              assessmentSetId: resolvedAssessmentSet.id,
+              source: resolvedAssessmentSet.source,
+              aiModel: resolvedAssessmentSet.aiModel,
+              attemptNumber,
+            }
+          : {
+              assessmentSetId: null,
+              source: "baseline",
+              aiModel: null,
+              attemptNumber,
+            },
       };
 
       const [inserted] = await tx

@@ -48,6 +48,7 @@ export interface SimulationSnapshot {
 export interface TaskPanelSubmitPayload {
   responses: Record<string, TaskResponseState>;
   vivaSessionId: string | null;
+  assessmentSetId: string | null;
   observations: Record<string, any>;
   calculatedResults: Record<string, any>;
   dataReadingsCount: number;
@@ -57,6 +58,14 @@ interface AutoGradedTaskPanelProps {
   tasks: AutoGradedTask[];
   experimentId: string;
   assignmentId?: string;
+  assessmentSetId?: string | null;
+  questionSource?: 'baseline' | 'gemini';
+  attemptNumber?: number;
+  priorLabSubmissionsCount?: number;
+  isLoadingQuestions?: boolean;
+  questionLoadError?: string | null;
+  onRetryLoadQuestions?: () => void;
+  onStartNewAttempt?: () => void;
   experimentTitle: string;
   attemptsUsed?: number;
   attemptsAllowed?: number;
@@ -81,6 +90,14 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
   tasks,
   experimentId,
   assignmentId,
+  assessmentSetId = null,
+  questionSource = 'baseline',
+  attemptNumber,
+  priorLabSubmissionsCount = 0,
+  isLoadingQuestions = false,
+  questionLoadError = null,
+  onRetryLoadQuestions,
+  onStartNewAttempt,
   experimentTitle,
   attemptsUsed = 0,
   attemptsAllowed,
@@ -131,10 +148,10 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
     setSubmittedRecord(null);
   };
 
-  // Reset state whenever the active experiment or assignment changes
+  // Reset state whenever the active experiment, assignment, or generated assessment set changes
   useEffect(() => {
     resetAttemptState();
-  }, [experimentId, assignmentId]);
+  }, [experimentId, assignmentId, assessmentSetId]);
 
   const currentTask = tasks[activeTaskIndex];
   const currentResponse = currentTask ? responses[currentTask.id] : undefined;
@@ -212,6 +229,7 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
           sessionId: vivaSessionId ?? undefined,
           experimentId,
           assignmentId: assignmentId ?? undefined,
+          assessmentSetId: assessmentSetId ?? undefined,
           taskId: currentTask.id,
           questionIndex: 0,
           question: currentTask.prompt,
@@ -282,6 +300,7 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
         body: JSON.stringify({
           isAdaptiveFollowUp: true,
           questionIndex: 1,
+          assessmentSetId: assessmentSetId ?? undefined,
           studentAnswer: followUpInput.trim(),
         }),
       });
@@ -413,6 +432,7 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
       const saved = await onAllCompleted({
         responses,
         vivaSessionId,
+        assessmentSetId,
         observations,
         calculatedResults,
         dataReadingsCount: readingsCount,
@@ -460,6 +480,63 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
     }
   };
 
+  if (isLoadingQuestions) {
+    return (
+      <div
+        id="auto-graded-task-panel"
+        className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-6 shadow-xs transition-colors"
+      >
+        <div className="flex items-center gap-3 text-stone-700 dark:text-stone-300">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 shrink-0">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-stone-900 dark:text-stone-100">
+              {attemptsUsed > 0
+                ? 'Generating fresh Gemini lab assessment questions...'
+                : 'Preparing lab assessment questions...'}
+            </p>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              {attemptsUsed > 0
+                ? 'Authoring a non-repeating set of pre-lab, calculation, and AI Viva questions tailored to this experiment.'
+                : 'Loading syllabus-aligned tasks and grading criteria for this assignment.'}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (questionLoadError) {
+    return (
+      <div
+        id="auto-graded-task-panel"
+        className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 p-5 shadow-xs space-y-3"
+      >
+        <div className="flex items-start gap-2.5 text-rose-900 dark:text-rose-200">
+          <AlertCircle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="text-sm font-bold">Unable to generate fresh Gemini assessment questions</p>
+            <p className="text-xs leading-relaxed text-rose-800 dark:text-rose-300">
+              {questionLoadError}
+            </p>
+          </div>
+        </div>
+        {onRetryLoadQuestions && (
+          <button
+            type="button"
+            id="btn-retry-gemini-questions"
+            onClick={onRetryLoadQuestions}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 dark:bg-amber-500 px-3.5 py-2 text-xs font-bold text-white dark:text-stone-950 hover:bg-stone-800 dark:hover:bg-amber-400 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Retry Question Generation</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
   if (!currentTask) return null;
 
   const canRetake =
@@ -472,6 +549,27 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
       id="auto-graded-task-panel"
       className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 shadow-xs space-y-5 transition-colors"
     >
+      {/* Dynamic Gemini Question Set Indicator for Repeat Lab Submissions */}
+      {questionSource === 'gemini' && (
+        <div
+          id="gemini-fresh-questions-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs"
+        >
+          <div className="flex items-center gap-2 text-amber-950 dark:text-amber-200">
+            <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong className="font-bold">Fresh Gemini Assessment Set</strong>
+              {attemptNumber ? ` • Attempt #${attemptNumber}` : ''}
+              {' — '}New syllabus questions generated automatically after your{' '}
+              {priorLabSubmissionsCount === 1
+                ? 'previous submission'
+                : `${priorLabSubmissionsCount} prior submissions`}{' '}
+              for this lab.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Panel Header */}
       <div className="flex flex-col justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-3 sm:flex-row sm:items-center">
         <div>
@@ -953,11 +1051,15 @@ export const AutoGradedTaskPanel: React.FC<AutoGradedTaskPanelProps> = ({
                 {canRetake && (
                   <button
                     type="button"
-                    onClick={resetAttemptState}
+                    id="btn-new-attempt-gemini"
+                    onClick={() => {
+                      resetAttemptState();
+                      if (onStartNewAttempt) onStartNewAttempt();
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-stone-900 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-stone-800 transition-colors cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    <span>New Attempt</span>
+                    <span>New Attempt (Fresh Questions)</span>
                   </button>
                 )}
               </div>

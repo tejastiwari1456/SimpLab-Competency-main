@@ -48,6 +48,7 @@ import {
   syncCompetenciesAfterVivaCompletion,
 } from "./submissionService";
 import { getExperimentById } from "./experimentCatalog";
+import { getOrCreateAssessmentTasksForAttempt } from "./assessmentQuestionService";
 import { getStudentRecommendations } from "./recommendationEngine";
 import {
   getPersistentNotificationsForUser,
@@ -205,13 +206,14 @@ app.post(
   requireRole("student"),
   async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { experimentId, assignmentId } = req.body || {};
+      const { experimentId, assignmentId, assessmentSetId } = req.body || {};
       if (!experimentId || typeof experimentId !== "string") {
         return res.status(400).json({ success: false, error: "experimentId is required." });
       }
       const data = await startVivaSession(req.user!.id, {
         experimentId,
         assignmentId: typeof assignmentId === "string" ? assignmentId : null,
+        assessmentSetId: typeof assessmentSetId === "string" ? assessmentSetId : null,
       });
       return res.status(201).json({ success: true, ...data });
     } catch (error) {
@@ -228,8 +230,14 @@ app.post(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { sessionId } = req.params;
-      const { taskId, questionIndex, questionText, isAdaptiveFollowUp, studentAnswer } =
-        req.body || {};
+      const {
+        taskId,
+        questionIndex,
+        questionText,
+        isAdaptiveFollowUp,
+        assessmentSetId,
+        studentAnswer,
+      } = req.body || {};
       if (!studentAnswer || typeof studentAnswer !== "string") {
         return res.status(400).json({ success: false, error: "studentAnswer is required." });
       }
@@ -238,6 +246,7 @@ app.post(
         questionIndex: typeof questionIndex === "number" ? questionIndex : undefined,
         questionText: typeof questionText === "string" ? questionText : undefined,
         isAdaptiveFollowUp: Boolean(isAdaptiveFollowUp),
+        assessmentSetId: typeof assessmentSetId === "string" ? assessmentSetId : null,
         studentAnswer,
       });
 
@@ -343,6 +352,7 @@ app.post(
         sessionId,
         experimentId,
         assignmentId,
+        assessmentSetId,
         taskId,
         questionIndex,
         question,
@@ -363,6 +373,7 @@ app.post(
           const started = await startVivaSession(req.user!.id, {
             experimentId,
             assignmentId: typeof assignmentId === "string" ? assignmentId : null,
+            assessmentSetId: typeof assessmentSetId === "string" ? assessmentSetId : null,
           });
           activeSessionId = started.session.id;
         }
@@ -373,6 +384,7 @@ app.post(
             questionIndex: typeof questionIndex === "number" ? questionIndex : undefined,
             questionText: typeof question === "string" ? question : undefined,
             isAdaptiveFollowUp: Boolean(req.body?.isAdaptiveFollowUp),
+            assessmentSetId: typeof assessmentSetId === "string" ? assessmentSetId : null,
             studentAnswer,
           });
 
@@ -532,6 +544,7 @@ app.post(
         calculatedResults,
         dataReadingsCount,
         vivaSessionId,
+        assessmentSetId,
         completionStatus,
       } = req.body || {};
 
@@ -546,6 +559,7 @@ app.post(
           calculatedResults,
           dataReadingsCount,
           vivaSessionId,
+          assessmentSetId: typeof assessmentSetId === "string" ? assessmentSetId : null,
           completionStatus,
         }
       );
@@ -686,6 +700,35 @@ app.get(
       });
     } catch (error) {
       return handleServiceError(res, error, "Failed to fetch student assignments.");
+    }
+  }
+);
+
+// Student: fetch (or dynamically generate via Google Gemini for repeat lab submissions) assessment tasks
+app.get(
+  "/api/student/assignments/:assignmentId/assessment-tasks",
+  requireAuth,
+  requireRole("student"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const assignmentId = req.params.assignmentId;
+      if (!assignmentId) {
+        return res.status(400).json({ success: false, error: "assignmentId is required." });
+      }
+      const assessmentSet = await getOrCreateAssessmentTasksForAttempt({
+        studentId: req.user!.id,
+        assignmentId,
+      });
+      return res.json({
+        success: true,
+        ...assessmentSet,
+      });
+    } catch (error) {
+      return handleServiceError(
+        res,
+        error,
+        "Failed to load or generate lab assessment questions."
+      );
     }
   }
 );

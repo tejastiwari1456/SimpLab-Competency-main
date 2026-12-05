@@ -17,6 +17,7 @@ import {
   evaluateVivaWithGemini,
   VivaDifficulty,
 } from "./geminiClient.ts";
+import { resolveGeneratedVivaTasks } from "./assessmentQuestionService.ts";
 
 export interface VivaSessionDTO {
   id: string;
@@ -108,7 +109,11 @@ function mapSessionRow(
  */
 export async function startVivaSession(
   studentId: string,
-  params: { experimentId: string; assignmentId?: string | null }
+  params: {
+    experimentId: string;
+    assignmentId?: string | null;
+    assessmentSetId?: string | null;
+  }
 ): Promise<{
   session: VivaSessionDTO;
   questions: Array<{
@@ -160,7 +165,16 @@ export async function startVivaSession(
     }
   }
 
-  const vivaTasks = getExperimentVivaTasks(params.experimentId);
+  const generatedVivaTasks = await resolveGeneratedVivaTasks({
+    studentId,
+    experimentId: params.experimentId,
+    assignmentId: verifiedAssignmentId,
+    assessmentSetId: params.assessmentSetId ?? null,
+  });
+  const vivaTasks =
+    generatedVivaTasks && generatedVivaTasks.length > 0
+      ? generatedVivaTasks
+      : getExperimentVivaTasks(params.experimentId);
   const sessionId = `viva-${crypto.randomUUID()}`;
 
   try {
@@ -225,6 +239,7 @@ export async function submitVivaAnswer(
     questionIndex?: number;
     questionText?: string;
     isAdaptiveFollowUp?: boolean;
+    assessmentSetId?: string | null;
     studentAnswer: string;
   }
 ): Promise<{
@@ -275,7 +290,17 @@ export async function submitVivaAnswer(
   }
 
   const experiment = getExperimentById(sessionRow.experimentId);
-  const vivaTasks = getExperimentVivaTasks(sessionRow.experimentId);
+  const generatedVivaTasks = await resolveGeneratedVivaTasks({
+    studentId,
+    experimentId: sessionRow.experimentId,
+    assignmentId: sessionRow.assignmentId,
+    assessmentSetId: params.assessmentSetId ?? null,
+    taskId: params.taskId ?? null,
+  });
+  const vivaTasks =
+    generatedVivaTasks && generatedVivaTasks.length > 0
+      ? generatedVivaTasks
+      : getExperimentVivaTasks(sessionRow.experimentId);
   const latestPrevious =
     existingResponses.length > 0 ? existingResponses[existingResponses.length - 1] : null;
 

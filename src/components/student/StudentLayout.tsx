@@ -170,7 +170,6 @@ export const StudentLayout: React.FC<StudentLayoutProps> = ({
         return (
           <StudentProfileView
             currentUser={currentUser}
-            competencyScores={competencyScores}
           />
         );
       case '/student/dashboard':

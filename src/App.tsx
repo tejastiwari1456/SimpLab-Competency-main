@@ -16,8 +16,6 @@ import {
   CompetencyKey,
   Assignment,
   StudentSubmission,
-  CompetencyMilestone,
-  StudentMilestoneStatus,
   ClassCourse,
   StudentCompetencyReport,
   VivaSessionRecord,
@@ -25,13 +23,6 @@ import {
   StudentRecommendation,
   StudentNotification,
 } from './types';
-import {
-  detectNewlyUnlockedMilestones,
-  getMilestoneStatuses,
-  COMPETENCY_MILESTONES,
-} from './data/milestonesData';
-import { MilestoneCelebrationModal } from './components/badges/MilestoneCelebrationModal';
-import { DigitalBadgeModal } from './components/badges/DigitalBadgeModal';
 
 const EMPTY_COMPETENCY_SCORES: Record<CompetencyKey, number> = {
   setup_adherence: 0,
@@ -46,6 +37,7 @@ export interface ExperimentSubmitPayload {
   experimentId: string;
   taskResponses: Record<string, TaskResponseState>;
   vivaSessionId?: string | null;
+  assessmentSetId?: string | null;
   observations?: Record<string, any>;
   calculatedResults?: Record<string, any>;
   dataReadingsCount?: number;
@@ -350,13 +342,6 @@ function AppContent() {
     }
   }, [token, role, loadTeacherData]);
 
-  // Milestone celebration popup state
-  const [celebratedMilestone, setCelebratedMilestone] = useState<{
-    milestone: CompetencyMilestone;
-    score: number;
-  } | null>(null);
-  const [inspectedMilestone, setInspectedMilestone] = useState<StudentMilestoneStatus | null>(null);
-
   // Do NOT fabricate competency scores on the client. Server calculates official scores on submission.
   const handleTaskCompleted = (_taskId: string, _score: number, _competency: CompetencyKey) => {
     // Official competency updates are persisted and computed server-side upon submission.
@@ -373,6 +358,7 @@ function AppContent() {
       experimentId,
       taskResponses,
       vivaSessionId,
+      assessmentSetId,
       observations,
       calculatedResults,
       dataReadingsCount,
@@ -400,8 +386,6 @@ function AppContent() {
       taskAnswers[taskId] = resp?.studentAnswer;
     }
 
-    const previousScores = { ...studentCompetencyScores };
-
     const response = await fetch('/api/submissions', {
       method: 'POST',
       headers: {
@@ -417,6 +401,7 @@ function AppContent() {
         calculatedResults: calculatedResults ?? {},
         dataReadingsCount: dataReadingsCount ?? Object.keys(taskAnswers).length,
         vivaSessionId: vivaSessionId ?? null,
+        assessmentSetId: assessmentSetId ?? null,
         completionStatus: 'completed',
       }),
     });
@@ -438,19 +423,6 @@ function AppContent() {
       const nextScores: Record<CompetencyKey, number> = result.competencyReport.competencyScores;
       setStudentCompetencyScores(nextScores);
       setCompetencyReport(result.competencyReport);
-
-      const newlyUnlocked = detectNewlyUnlockedMilestones(previousScores, nextScores);
-      if (newlyUnlocked.length > 0) {
-        const first = newlyUnlocked[0];
-        const targetScore =
-          first.competencyKey === 'overall'
-            ? result.competencyReport.overallScore
-            : nextScores[first.competencyKey];
-        setCelebratedMilestone({
-          milestone: first,
-          score: targetScore,
-        });
-      }
     }
 
     // Refresh assignments & viva history in background so attempt counters stay in sync
@@ -752,45 +724,7 @@ function AppContent() {
       break;
   }
 
-  return (
-    <>
-      {layoutContent}
-
-      {celebratedMilestone && (
-        <MilestoneCelebrationModal
-          milestone={celebratedMilestone.milestone}
-          newScore={celebratedMilestone.score}
-          onClose={() => setCelebratedMilestone(null)}
-          onViewBadge={(m) => {
-            const allStatuses = getMilestoneStatuses(
-              COMPETENCY_MILESTONES,
-              studentCompetencyScores,
-              user?.name,
-              user?.enrollmentCode
-            );
-            const targetStatus = allStatuses.find((s) => s.milestone.id === m.id);
-            if (targetStatus) {
-              setInspectedMilestone({ ...targetStatus, isUnlocked: true });
-            }
-          }}
-        />
-      )}
-
-      {inspectedMilestone && (
-        <DigitalBadgeModal
-          status={inspectedMilestone}
-          studentName={user?.name}
-          institution={user?.institution}
-          enrollmentCode={user?.enrollmentCode}
-          onClose={() => setInspectedMilestone(null)}
-          onPractice={() => {
-            setInspectedMilestone(null);
-            navigateTo('/student/experiments');
-          }}
-        />
-      )}
-    </>
-  );
+  return <>{layoutContent}</>;
 }
 
 export default function App() {

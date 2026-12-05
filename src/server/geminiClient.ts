@@ -512,3 +512,181 @@ Generate concise, evidence-grounded faculty insights strictly citing ONLY the re
   };
 }
 
+export interface RawGeneratedAssessmentTask {
+  stage: string;
+  type: string;
+  title: string;
+  competencyDimension: string;
+  prompt: string;
+  options: Array<{ id: string; text: string }>;
+  correctOptionId: string;
+  correctNumericAnswer: number;
+  numericTolerance: number;
+  rubric: string;
+  hint: string;
+  explanation: string;
+}
+
+export interface AssessmentBlueprintSlot {
+  slotIndex: number;
+  stage: "pre_lab" | "during_lab" | "viva";
+  type: "parameter_select" | "mcq" | "numeric" | "viva_text";
+  competencyDimension: string;
+  points: number;
+  baselineTitle: string;
+}
+
+/**
+ * Generates a brand-new, non-repeating syllabus-grounded set of lab assessment
+ * questions via Google Gemini whenever a student works on a subsequent assignment
+ * or retake attempt of the same laboratory experiment.
+ */
+export async function generateLabAssessmentQuestionsWithGemini(params: {
+  experimentTitle: string;
+  experimentCode: string;
+  subject: string;
+  syllabusTag: string;
+  description: string;
+  objectives: string[];
+  apparatusList: string[];
+  keyFormulas: Array<{ label: string; formula: string }>;
+  procedureSteps: string[];
+  attemptNumber: number;
+  priorSubmissionCount: number;
+  blueprint: AssessmentBlueprintSlot[];
+  previousPrompts: string[];
+}): Promise<{ tasks: RawGeneratedAssessmentTask[]; model: string }> {
+  const blueprintText = params.blueprint
+    .map(
+      (b) =>
+        `Slot ${b.slotIndex + 1}: stage="${b.stage}", type="${b.type}", competencyDimension="${b.competencyDimension}", points=${b.points} (replaces baseline topic "${b.baselineTitle}")`
+    )
+    .join("\n");
+
+  const avoidedPromptsText = params.previousPrompts
+    .slice(-16)
+    .map((p, idx) => `${idx + 1}. "${p}"`)
+    .join("\n");
+
+  const prompt = `You are a university STEM laboratory curriculum designer creating a FRESH, non-repeating assessment set for a student taking another lab assignment/attempt of the SAME virtual experiment.
+
+EXPERIMENT METADATA:
+- Title: ${params.experimentTitle} (${params.experimentCode})
+- Subject: ${params.subject}
+- Syllabus Tag: ${params.syllabusTag}
+- Overview: ${params.description}
+- Learning Objectives: ${params.objectives.join(" | ")}
+- Apparatus: ${params.apparatusList.join(", ")}
+- Governing Formulas: ${params.keyFormulas.map((f) => `${f.label}: ${f.formula}`).join(" | ")}
+- Procedure Steps: ${params.procedureSteps.join(" | ")}
+
+CONTEXT:
+- Student has already completed ${params.priorSubmissionCount} prior submission(s) for this lab.
+- Generating fresh assessment set for Attempt #${params.attemptNumber}.
+
+REQUIRED EXACT TASK BLUEPRINT (${params.blueprint.length} tasks in exact order):
+${blueprintText}
+
+PREVIOUSLY ASKED QUESTIONS TO STRICTLY AVOID REPEATING (do NOT reuse the same numbers, scenarios, or wording):
+${avoidedPromptsText || "(None)"}
+
+STRICT AUTHORING RULES:
+1. Return EXACTLY ${params.blueprint.length} tasks matching each slot's exact stage, type, and competencyDimension in order.
+2. Every question MUST be grounded strictly in the experiment's governing formulas, apparatus, and syllabus objectives, using fresh numerical values, new fault-diagnosis scenarios, or new conceptual angles.
+3. For "parameter_select" and "mcq" tasks:
+   - Provide exactly 4 distinct options with ids "opt-a", "opt-b", "opt-c", "opt-d".
+   - Set correctOptionId to the exact winning option id (e.g. "opt-b").
+   - Ensure ONLY ONE option is scientifically correct and distractors represent plausible lab misconceptions.
+   - Set correctNumericAnswer to 0, numericTolerance to 0, rubric to "".
+4. For "numeric" tasks:
+   - Give explicit, self-contained numerical data right inside the prompt so the student can compute a single unambiguous numerical answer using the governing formula(s).
+   - State the required unit clearly in the prompt (e.g., "in Ohms", "in cm", "in M", "in eV", "in bp").
+   - Double-check your arithmetic so correctNumericAnswer is 100% mathematically accurate!
+   - Set numericTolerance to a sensible positive grading tolerance (typically 2% to 5% of |correctNumericAnswer|, minimum 0.05).
+   - Set options to [], correctOptionId to "", rubric to "".
+5. For "viva_text" tasks:
+   - Ask an open-ended conceptual/diagnostic laboratory defense question requiring physical/chemical mechanism reasoning.
+   - Provide a detailed grading rubric (at least 25 words listing key expected concepts and cause-effect relationships).
+   - Set options to [], correctOptionId to "", correctNumericAnswer to 0, numericTolerance to 0.
+6. Provide a concise Socratic hint (without giving away the final answer) and a clear 1-2 sentence explanation for every task.`;
+
+  const { text, model } = await callWithModelFallback(prompt, {
+    responseMimeType: "application/json",
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        tasks: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              stage: { type: Type.STRING },
+              type: { type: Type.STRING },
+              title: { type: Type.STRING },
+              competencyDimension: { type: Type.STRING },
+              prompt: { type: Type.STRING },
+              options: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    text: { type: Type.STRING },
+                  },
+                  required: ["id", "text"],
+                },
+              },
+              correctOptionId: { type: Type.STRING },
+              correctNumericAnswer: { type: Type.NUMBER },
+              numericTolerance: { type: Type.NUMBER },
+              rubric: { type: Type.STRING },
+              hint: { type: Type.STRING },
+              explanation: { type: Type.STRING },
+            },
+            required: [
+              "stage",
+              "type",
+              "title",
+              "competencyDimension",
+              "prompt",
+              "options",
+              "correctOptionId",
+              "correctNumericAnswer",
+              "numericTolerance",
+              "rubric",
+              "hint",
+              "explanation",
+            ],
+          },
+        },
+      },
+      required: ["tasks"],
+    },
+  });
+
+  let parsed: { tasks?: unknown };
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new GeminiServiceError(
+      "Gemini returned malformed JSON while generating fresh lab questions. Please try again.",
+      502,
+      "GEMINI_PARSE_ERROR"
+    );
+  }
+
+  if (!Array.isArray(parsed.tasks) || parsed.tasks.length === 0) {
+    throw new GeminiServiceError(
+      "Gemini returned an empty assessment question list. Please try again.",
+      502,
+      "GEMINI_INVALID_QUESTIONS"
+    );
+  }
+
+  return {
+    tasks: parsed.tasks as RawGeneratedAssessmentTask[],
+    model,
+  };
+}
+
+

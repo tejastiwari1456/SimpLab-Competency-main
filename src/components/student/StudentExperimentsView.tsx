@@ -11,8 +11,9 @@ import {
   Calendar,
 } from 'lucide-react';
 import { EXPERIMENTS } from '../../data/mockData';
-import { Assignment, CompetencyKey, StudentSubmission } from '../../types';
+import { Assignment, AutoGradedTask, CompetencyKey, StudentSubmission } from '../../types';
 import type { ExperimentSubmitPayload } from '../../App';
+import { useAuth } from '../../context/AuthContext';
 import { OhmsLawSim } from '../simulations/OhmsLawSim';
 import { TitrationSim } from '../simulations/TitrationSim';
 import { PhotoelectricSim } from '../simulations/PhotoelectricSim';
@@ -56,6 +57,7 @@ export const StudentExperimentsView: React.FC<StudentExperimentsViewProps> = ({
       assignment.status === 'active'
   );
 
+  const { token } = useAuth();
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(
     activeAssignments[0]?.id || ''
   );
@@ -63,6 +65,17 @@ export const StudentExperimentsView: React.FC<StudentExperimentsViewProps> = ({
   const [guideTab, setGuideTab] = useState<'procedure' | 'objectives' | 'apparatus'>('procedure');
   const [completedSteps, setCompletedSteps] = useState<Record<string, number[]>>({});
   const [simulationSnapshot, setSimulationSnapshot] = useState<SimulationSnapshot | null>(null);
+  const [assessmentReloadNonce, setAssessmentReloadNonce] = useState<number>(0);
+  const [isLoadingAssessment, setIsLoadingAssessment] = useState<boolean>(false);
+  const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  const [assessmentState, setAssessmentState] = useState<{
+    assignmentId: string;
+    assessmentSetId: string | null;
+    source: 'baseline' | 'gemini';
+    attemptNumber: number;
+    priorLabSubmissionsCount: number;
+    tasks: AutoGradedTask[];
+  } | null>(null);
 
   useEffect(() => {
     if (activeAssignments.length > 0) {
@@ -87,6 +100,86 @@ export const StudentExperimentsView: React.FC<StudentExperimentsViewProps> = ({
     activeAssignments[0];
 
   const isAssigned = Boolean(targetAssignment);
+  const targetAssignmentId = targetAssignment?.id || '';
+
+  // Load curated baseline tasks (first lab submission) or fresh Gemini-generated tasks (subsequent attempts/assignments)
+  useEffect(() => {
+    if (!targetAssignmentId || !token) {
+      setAssessmentState(null);
+      setAssessmentError(null);
+      setIsLoadingAssessment(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadTasks = async () => {
+      setIsLoadingAssessment(true);
+      setAssessmentError(null);
+      try {
+        const res = await fetch(
+          `/api/student/assignments/${encodeURIComponent(targetAssignmentId)}/assessment-tasks`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+
+        if (!res.ok || !data?.success || !Array.isArray(data.tasks)) {
+          throw new Error(
+            data?.error || `Failed to load assessment questions (HTTP ${res.status}).`
+          );
+        }
+
+        setAssessmentState({
+          assignmentId: targetAssignmentId,
+          assessmentSetId: data.assessmentSetId ?? null,
+          source: data.source === 'gemini' ? 'gemini' : 'baseline',
+          attemptNumber: Number(data.attemptNumber) || 1,
+          priorLabSubmissionsCount: Number(data.priorLabSubmissionsCount) || 0,
+          tasks: data.tasks as AutoGradedTask[],
+        });
+      } catch (err: any) {
+        if (cancelled) return;
+        setAssessmentState(null);
+        setAssessmentError(
+          err?.message || 'Unable to generate assessment questions right now. Please retry.'
+        );
+      } finally {
+        if (!cancelled) {
+          setIsLoadingAssessment(false);
+        }
+      }
+    };
+
+    void loadTasks();
+    return () => {
+      cancelled = true;
+    };
+  }, [targetAssignmentId, token, assessmentReloadNonce]);
+
+  const activeTasks =
+    assessmentState && assessmentState.assignmentId === targetAssignmentId
+      ? assessmentState.tasks
+      : activeExperiment.tasks;
+  const activeAssessmentSetId =
+    assessmentState && assessmentState.assignmentId === targetAssignmentId
+      ? assessmentState.assessmentSetId
+      : null;
+  const activeQuestionSource =
+    assessmentState && assessmentState.assignmentId === targetAssignmentId
+      ? assessmentState.source
+      : 'baseline';
+  const activeAttemptNumber =
+    assessmentState && assessmentState.assignmentId === targetAssignmentId
+      ? assessmentState.attemptNumber
+      : (targetAssignment?.completedCount || 0) + 1;
+  const activePriorLabSubmissionsCount =
+    assessmentState && assessmentState.assignmentId === targetAssignmentId
+      ? assessmentState.priorLabSubmissionsCount
+      : 0;
 
   const expProcedureSteps = activeExperiment.procedureSteps || [];
   const checkedForExp = completedSteps[activeExperiment.id] || [];
@@ -382,9 +475,17 @@ export const StudentExperimentsView: React.FC<StudentExperimentsViewProps> = ({
 
           {/* Auto-Graded Tasks & Adaptive AI Viva Section */}
           <AutoGradedTaskPanel
-            tasks={activeExperiment.tasks}
+            tasks={activeTasks}
             experimentId={activeExperiment.id}
             assignmentId={targetAssignment.id}
+            assessmentSetId={activeAssessmentSetId}
+            questionSource={activeQuestionSource}
+            attemptNumber={activeAttemptNumber}
+            priorLabSubmissionsCount={activePriorLabSubmissionsCount}
+            isLoadingQuestions={isLoadingAssessment}
+            questionLoadError={assessmentError}
+            onRetryLoadQuestions={() => setAssessmentReloadNonce((n) => n + 1)}
+            onStartNewAttempt={() => setAssessmentReloadNonce((n) => n + 1)}
             experimentTitle={activeExperiment.title}
             attemptsUsed={targetAssignment.completedCount || 0}
             attemptsAllowed={targetAssignment.attemptsAllowed}
@@ -398,6 +499,7 @@ export const StudentExperimentsView: React.FC<StudentExperimentsViewProps> = ({
                 experimentId: activeExperiment.id,
                 taskResponses: payload.responses,
                 vivaSessionId: payload.vivaSessionId,
+                assessmentSetId: payload.assessmentSetId,
                 observations: payload.observations,
                 calculatedResults: payload.calculatedResults,
                 dataReadingsCount: payload.dataReadingsCount,

@@ -126,23 +126,29 @@ export interface ServerGradingSummary {
  * Server-side authoritative grading for experiment tasks.
  * Never trusts client-supplied scores, maxScores, or pass flags.
  * For viva_text tasks, scores are sourced strictly from server-persisted viva_responses.
+ * When `customTasks` is provided (from server-persisted `generated_assessment_sets`),
+ * grades strictly against those persisted tasks instead of the baseline catalog.
  */
 export function gradeExperimentTasks(
   experimentId: string,
   submittedAnswers: Record<string, unknown>,
-  persistedVivaResponses: PersistedVivaGradeInput[] = []
+  persistedVivaResponses: PersistedVivaGradeInput[] = [],
+  customTasks?: AutoGradedTask[] | null
 ): ServerGradingSummary {
   const experiment = getExperimentById(experimentId);
   if (!experiment) {
     throw new Error(`Unknown experiment ID: ${experimentId}`);
   }
 
+  const activeTasks =
+    Array.isArray(customTasks) && customTasks.length > 0 ? customTasks : experiment.tasks;
+
   const gradedTasks: Record<string, GradedTaskResult> = {};
   const taskList: GradedTaskResult[] = [];
   let totalScore = 0;
   let maxScore = 0;
 
-  for (const task of experiment.tasks) {
+  for (const task of activeTasks) {
     maxScore += task.points;
     const rawEntry = submittedAnswers[task.id];
     const studentAnswer =
