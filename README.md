@@ -44,11 +44,12 @@ flowchart TD
     E --> F[competencyEngine: 70% Practical + 30% Viva]
     F --> G[(Atomic Commit: submissions, student_competencies, competency_history, classes)]
     G --> H([Return Authoritative Score & Report])
-```
 
 flowchart TD
     A([Authorized Faculty / Admin Action]) --> B{Portal Role?}
     B -- "Faculty: Manage" --> C[Cohort & Assignment CRUD + Trigger notifications]
     B -- "Faculty: Grade" --> D[(Grade Override -> evaluation_history + auth_events)]
     B -- "Faculty: Analytics" --> E[AI Class Misconception Insights & CSV/jsPDF Export]
-    B -- "Admin" --> F[(Manage users, Revoke sessions, Audit auth_events)]   
+    B -- "Admin" --> F[(Manage users, Revoke sessions, Audit auth_events)]
+
+```
