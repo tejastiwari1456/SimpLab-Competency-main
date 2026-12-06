@@ -1,3 +1,84 @@
+# SimLab Competency Hub
+
+A full-stack STEM virtual laboratory and competency assessment platform built with **React 19, TypeScript, Express.js, Drizzle ORM, PostgreSQL (Supabase), and Google Gemini**.
+
+SimLab combines 60fps client-side interactive lab simulations with a **zero-trust, server-authoritative backend**—featuring a dual-runtime Express gateway (local Node + WebSockets / Vercel Serverless), database-backed revocable JWT sessions, ACID-transactional grading, and an adaptive AI Viva Voce examiner backed by a two-tier PostgreSQL TTL question cache.
+
+---
+
+## Live Demo
+https://simplab.ai.studio
+
+## Key Highlights
+
+- **5 Interactive 60fps Virtual Labs:** Ohm's Law, Acid-Base Titration, Photoelectric Effect, Convex Lens Optics, and PCR Gel Electrophoresis streaming structured `SimulationSnapshot` telemetry.
+- **Dual-Runtime Express Backend:** A single Express application (`src/server/app.ts`) runs as a stateful Node + `ws` server locally and as an `esbuild`-bundled ESM serverless function (`api/index.js`) on Vercel.
+- **Zero-Trust Security & RBAC:** Stateful JWTs verified against SHA-256 `token_hash` rows in PostgreSQL `sessions`, layered role checks (`student`, `teacher`, `admin`), tenant ownership verification, and IP rate limiting.
+- **Two-Tier Gemini Question Cache:** Dynamically generates schema-validated lab questions on repeat attempts while caching unseen variants for 24h in PostgreSQL (`generated_assessment_cache`) to eliminate redundant LLM calls.
+- **Server-Authoritative ACID Grading:** Re-grades all submissions server-side inside a single PostgreSQL transaction, computing 5-dimension mastery (70% practical + 30% AI Viva) and updating class analytics atomically.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Framer Motion, Recharts, jsPDF |
+| **Backend & Realtime** | Node.js, Express.js, `ws` (Pair Lab WebSockets), `esbuild` (Vercel ESM bundle) |
+| **Database & ORM** | PostgreSQL (Supabase / Supavisor Pooler), Drizzle ORM, `node-postgres` (`pg.Pool`) |
+| **AI Orchestration** | `@google/genai` (`gemini-4-hydrogen` with `gemini-3.1-flash-lite` fallback), Strict JSON Schemas |
+| **Auth & Security** | JWT + SHA-256 DB Sessions, `bcryptjs`, Firebase / Google SSO, RBAC, Sliding-Window Rate Limiter |
+
+---
+
+## High-Level System Architecture
+
+```mermaid
+flowchart TB
+    subgraph Client["Client (Browser SPA — React 19 + TypeScript + Vite)"]
+        direction LR
+        UI_Student["Student Workspace<br/>5 Interactive 60fps Sims<br/>AutoGradedPanel & AI Viva"]
+        UI_Faculty["Faculty Portal<br/>Cohorts, Assignment CRUD<br/>Overrides & AI Insights"]
+        UI_Admin["Admin Console<br/>User Directory, Orgs<br/>Security Audit Logs"]
+    end
+
+    subgraph Gateway["Dual-Runtime API Gateway (Express.js)"]
+        direction LR
+        GW_Node["Local / Node Server (server.ts)<br/>http.createServer + Vite Middleware<br/>ws WebSockets (Pair Lab)"]
+        GW_Vercel["Vercel Production (api/index.js)<br/>esbuild Single ESM Bundle<br/>Serverless (No app.listen, 30s max)"]
+    end
+
+    subgraph Core["Backend Core Layers"]
+        direction LR
+        subgraph Auth["Auth & Security Layer"]
+            A1["Stateful JWT + DB Sessions<br/>bcryptjs & Firebase SSO<br/>RBAC + Ownership Checks<br/>IP Auth Rate Limiter"]
+        end
+
+        subgraph Services["Domain Services Layer"]
+            S1["submissionService<br/>assessmentQuestionService<br/>vivaService & competencyEngine<br/>faculty / enrollment / notification"]
+        end
+
+        subgraph AI["AI Orchestration Layer"]
+            AI1["@google/genai (Server-Side)<br/>gemini-4-hydrogen<br/>Fallback: gemini-3.1-flash-lite<br/>Strict JSON Schemas & Score Clamping"]
+        end
+    end
+
+    subgraph Data["Relational Data Layer (PostgreSQL / Supabase)"]
+        DB[("Supavisor Pooler (Port 6543, SSL)<br/>Drizzle ORM + node-postgres Pool<br/>17 Normalized Tables + JSONB<br/>ACID Transactions & 24h TTL Cache")]
+    end
+
+    Client -- "HTTPS (REST + Bearer JWT) & WS" --> Gateway
+    Gateway --> Auth
+    Gateway --> Services
+    Auth --> DB
+    Services --> AI
+    Services -- "Drizzle ORM / pg Pool" --> DB
+```
+
+---
+
+## Core Functional Workflows
+
 ### 1. Auth, Sessions & RBAC Flow
 ```mermaid
 flowchart TD
@@ -64,4 +145,40 @@ flowchart TD
     B -- "Faculty: Grade" --> D[("Grade Override -> evaluation_history + auth_events")]
     B -- "Faculty: Analytics" --> E["AI Class Misconception Insights & CSV/jsPDF Export"]
     B -- "Admin" --> F[("Manage users, Revoke sessions, Audit auth_events")]
+```
+
+---
+
+## Data Architecture (17 PostgreSQL Tables)
+
+SimLab uses a **hybrid Relational + JSONB** schema via Drizzle ORM—enforcing strict SQL foreign keys, uniqueness constraints, and numeric scores while storing heterogeneous per-experiment telemetry and task payloads in JSONB.
+
+| Domain | Tables | Purpose |
+|---|---|---|
+| **Identity & Security** | `users`, `sessions`, `auth_events`, `password_resets` | Accounts, revocable SHA-256 token hashes, immutable audit trail, Firebase SSO mapping |
+| **Academic & Roster** | `classes`, `class_enrollments`, `class_students`, `assignments` | Course cohorts, canonical enrollments, attempt policies, and evaluation criteria |
+| **Dynamic Assessment** | `generated_assessment_sets`, `generated_assessment_cache` | Idempotent per-attempt question sets and 24h TTL cross-student variant cache |
+| **AI Viva Voce** | `viva_sessions`, `viva_responses` | Multi-turn oral defense state, server rubrics, clamped scores, and adaptive follow-ups |
+| **Submissions & Grading** | `submissions`, `evaluation_history` | Authoritative graded attempts, apparatus telemetry JSONB, and immutable grade overrides |
+| **Competency Analytics** | `student_competencies`, `competency_history` | Materialized 5-dimension mastery snapshot and time-series progression deltas |
+| **Notifications** | `notifications`, `notification_reads` | Persistent faculty enrollment alerts and student read-state tracking |
+
+---
+
+## Engineering Trade-offs & Scaling Path (100k+ Users)
+
+| Area | Current Implementation | Scaling Evolution (100k+ Users) |
+|---|---|---|
+| **DB Pooling** | Adaptive `pg.Pool` (`max: 3` serverless, Supavisor port 6543 SSL) | Add read replicas for faculty analytics; keep writes on primary |
+| **Question Cache** | PostgreSQL 24h TTL table (`generated_assessment_cache`) | Pre-warm variant pools asynchronously via background worker queue |
+| **AI Latency** | Synchronous Gemini call with model fallback | Move cold generation to async job queue (BullMQ / Inngest) + SSE |
+| **Rate Limiting** | In-memory sliding-window `Map` in `auth.middleware.ts` | Move counters to Upstash Redis for cross-lambda consistency |
+| **Pair Lab WS** | `ws` attached to Node `http.Server` in `server.ts` | Deploy dedicated WS service on Cloud Run / Fly.io or Supabase Realtime |
+| **Class Rollups** | Recomputed inside submission ACID transaction | Decouple class-average aggregation to an event-driven worker |
+
+---
+
+
+# 4. Start local Node + Vite + WebSocket server
+npm run dev
 ```
