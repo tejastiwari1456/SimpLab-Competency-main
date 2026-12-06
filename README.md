@@ -1,3 +1,4 @@
+```mermaid
 flowchart TD
     A([Login / SSO or Protected API Call]) --> B{Within IP Rate Limit?}
     B -- No --> C([429 Too Many Requests])
@@ -43,6 +44,7 @@ flowchart TD
     E --> F[competencyEngine: 70% Practical + 30% Viva]
     F --> G[(Atomic Commit: submissions, student_competencies, competency_history, classes)]
     G --> H([Return Authoritative Score & Report])
+```
 
 flowchart TD
     A([Authorized Faculty / Admin Action]) --> B{Portal Role?}
