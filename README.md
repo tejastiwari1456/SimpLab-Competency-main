@@ -9,6 +9,8 @@ SimLab combines 60fps client-side interactive lab simulations with a **zero-trus
 ## Live Demo
 https://simplab.ai.studio
 
+---
+
 ## Key Highlights
 
 - **5 Interactive 60fps Virtual Labs:** Ohm's Law, Acid-Base Titration, Photoelectric Effect, Convex Lens Optics, and PCR Gel Electrophoresis streaming structured `SimulationSnapshot` telemetry.
@@ -177,8 +179,3 @@ SimLab uses a **hybrid Relational + JSONB** schema via Drizzle ORM—enforcing s
 | **Class Rollups** | Recomputed inside submission ACID transaction | Decouple class-average aggregation to an event-driven worker |
 
 ---
-
-
-# 4. Start local Node + Vite + WebSocket server
-npm run dev
-```
