@@ -1,5 +1,26 @@
 # SimLab Competency Hub
 
+What is SimLab Competency Hub?
+SimLab Competency Hub is an interactive web platform where science and engineering students perform virtual laboratory experiments, answer auto-graded lab questions, defend their understanding in an AI-powered oral viva, and track their practical skills—while teachers assign labs, review work, and monitor class performance in real time.
+Instead of just giving a single score like "75/100", SimLab measures how well a student actually understands laboratory work across five practical skills: apparatus setup, measurement precision, data interpretation, troubleshooting & safety, and experimental design.
+The Problem Statement
+In schools and universities today, practical STEM lab education faces four major challenges:
+Limited Lab Access & Expensive Equipment: Physical labs have restricted hours, limited instruments, and safety risks, so students rarely get enough hands-on practice or room to make mistakes and retry.
+Shallow Virtual Labs: Most existing online lab simulators only let students drag sliders or watch animations—they don't verify whether the student actually understood the science behind the experiment.
+Memorization & Easy Cheating on Retakes: When lab quizzes use the same static questions every time, students can simply memorize or share answers instead of learning the concepts.
+Slow, Unclear Grading for Teachers: Faculty spend hours manually checking lab sheets and oral vivas across large classes, making it hard to spot which specific skill a student or class is struggling with.
+The Solution (How SimLab Solves It)
+SimLab brings interactive experimentation, intelligent assessment, and faculty analytics into one unified platform:
+Hands-On Interactive Virtual Labs: Students run realistic, curriculum-aligned simulations (such as Ohm's Law, Acid-Base Titration, Photoelectric Effect, Convex Lens Optics, and PCR Gel Electrophoresis), adjust real apparatus controls, log observations, and see live graphs—anytime, safely from their browser.
+Fresh Questions Every Time (No Memorization): On a student's first attempt, they complete curated syllabus questions. Whenever they retake a lab or start another assignment for the same experiment, Google Gemini automatically generates a brand-new, non-repeating set of questions (backed by a smart temporary cache to keep it fast and efficient).
+Adaptive AI Viva & Socratic Lab Mentor: Just like a real lab examiner, an AI Viva grades students' written explanations against official rubrics and asks an adaptive follow-up question tailored to their level. If students get stuck during an experiment, an AI Lab Mentor gives Socratic hints instead of spoiling the answer.
+Fair, Tamper-Proof Competency Tracking: All grading happens securely on the server. Each submission automatically updates the student's 5-skill competency profile (blending practical tasks and AI Viva scores) so students can clearly see their strengths and weak areas.
+Complete Workflow for Teachers & Admins: Students enroll directly into their class cohorts (like PHY101-A or SCI204-B). Faculty immediately see their enrolled students, assign virtual labs to entire classes, review submissions with full AI Viva transcripts, override grades with feedback, and view class-wide insights to help struggling students early.
+
+In One Sentence
+SimLab turns virtual science labs from passive simulations into a complete, cheat-resistant learning and skill-assessment system for both students and faculty.
+
+
 A full-stack STEM virtual laboratory and competency assessment platform built with **React 19, TypeScript, Express.js, Drizzle ORM, PostgreSQL (Supabase), and Google Gemini**.
 
 SimLab combines 60fps client-side interactive lab simulations with a **zero-trust, server-authoritative backend**—featuring a dual-runtime Express gateway (local Node + WebSockets / Vercel Serverless), database-backed revocable JWT sessions, ACID-transactional grading, and an adaptive AI Viva Voce examiner backed by a two-tier PostgreSQL TTL question cache.
